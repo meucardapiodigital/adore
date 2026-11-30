@@ -58,7 +58,7 @@ input,textarea{width:100%;margin-top:5px;padding:9px;border:1px solid var(--line
 .delivery p{margin:10px 0 0;color:var(--muted);font-size:.9rem}
 #locationButton{width:100%;margin-top:12px;padding:8px;border:1px dashed var(--line);border-radius:8px;color:var(--ink);background:#34261d;cursor:pointer}
 #locationStatus:empty{display:none}
-.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+.choices{display:flex;flex-wrap:wrap;gap:8px}.choices label{display:flex;align-items:center;gap:6px;margin:0;border:1px solid var(--line);border-radius:8px;padding:7px 9px}.choices input{width:auto;margin:0}.choices label:has(:checked){background:#432617;border-color:var(--accent)}#tracking{display:block;border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:16px;color:#ffad77}.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
 #feedback{min-height:1.5em;color:#ffad77}
 @media(max-width:600px){.hero{grid-template-columns:1fr auto;gap:14px;padding-top:19px}.hero h1{font-size:clamp(29px,8vw,48px)}.logo{width:clamp(92px,30vw,158px)}.hero p{font-size:.9rem}.grid{grid-template-columns:1fr}.card{padding:13px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
@@ -75,6 +75,7 @@ input,textarea{width:100%;margin-top:5px;padding:9px;border:1px solid var(--line
 </header>
 <div class="bar"><nav class="wrap" aria-label="Categorias"><a href="#promocao">Promoção</a><a href="#carnes">Carnes e frango</a><a href="#pirarucu">Pirarucu</a></nav></div>
 <main class="wrap" id="menu">
+  <p id="tracking" role="status" hidden></p>
   <section id="promocao"><h2>Promoção</h2><div class="grid"></div></section>
   <section id="carnes"><h2>Carnes e frango</h2><div class="grid"></div></section>
   <section id="pirarucu"><h2>Pirarucu</h2><div class="grid"></div></section>
@@ -85,11 +86,20 @@ input,textarea{width:100%;margin-top:5px;padding:9px;border:1px solid var(--line
   <div class="dialog-head"><h2 id="cartTitle">Seu pedido</h2><button class="close" type="button" aria-label="Fechar">×</button></div>
   <div id="cartItems"></div>
   <form id="deliveryForm">
+    <fieldset class="delivery">
+      <legend>Como quer receber?</legend>
+      <div class="choices">
+        <label><input type="radio" name="method" value="entrega" checked> Entrega</label>
+        <label><input type="radio" name="method" value="retirada"> Retirada</label>
+        <label><input type="radio" name="method" value="mesa"> Mesa</label>
+      </div>
+    </fieldset>
     <label for="customer">Seu nome</label>
     <input id="customer" name="customer" placeholder="Nome completo" autocomplete="name" required>
-    <label for="phone">Seu WhatsApp com DDD</label>
+    <label for="phone" id="phoneLabel">Seu WhatsApp com DDD</label>
     <input id="phone" name="phone" type="tel" placeholder="(92) 9 9999-9999" autocomplete="tel" required>
-    <fieldset class="delivery">
+    <label id="tableLabel" hidden>Número da mesa <input name="table" id="table" maxlength="12" inputmode="numeric" disabled></label>
+    <fieldset class="delivery" id="deliveryAddress">
       <legend>🛵 Endereço de entrega</legend>
       <label for="street">Rua ou avenida</label>
       <input id="street" name="street" autocomplete="address-line1" required>
@@ -105,8 +115,19 @@ input,textarea{width:100%;margin-top:5px;padding:9px;border:1px solid var(--line
       <p id="locationStatus" role="status"></p>
       <p>Entrega em 35 a 45 minutos. A taxa depende do endereço e será confirmada pelo restaurante.</p>
     </fieldset>
+    <fieldset class="delivery">
+      <legend>Pagamento</legend>
+      <div class="choices">
+        <label><input type="radio" name="payment" value="Pix" required> Pix</label>
+        <label><input type="radio" name="payment" value="Cartão"> Cartão</label>
+        <label><input type="radio" name="payment" value="Dinheiro"> Dinheiro</label>
+      </div>
+      <label id="changeLabel" hidden>Troco para quanto? <input name="change" id="change" maxlength="30" inputmode="decimal" disabled></label>
+    </fieldset>
+    <label>Observações <textarea name="notes" rows="2" maxlength="400"></textarea></label>
     <p><strong>Subtotal dos pratos <span id="subtotal"></span></strong></p>
     <div class="actions">
+      <button class="primary" type="submit" id="submitOrder">Enviar pedido</button>
       <button class="primary" type="submit" id="copy">Copiar pedido</button>
       <button class="primary" type="submit" id="send" hidden>Enviar no WhatsApp</button>
     </div>
@@ -114,27 +135,25 @@ input,textarea{width:100%;margin-top:5px;padding:9px;border:1px solid var(--line
   <div id="feedback" role="status"></div>
   <textarea id="manualCopy" aria-label="Resumo do pedido para copiar" readonly hidden></textarea>
 </dialog>
-<script>
-  // Preencha com o WhatsApp do restaurante: 55 + DDD + número, só dígitos.
+<script type="module">
+  import {auth,db,statuses,dishes,money} from './pedidos.js';
+  import {signInAnonymously} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+  import {collection,doc,onSnapshot,serverTimestamp,setDoc} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
   const WHATSAPP = '5593984073494';
 
-  const dishes = [
-    {name:'Cozidão de carne', price:18, category:'promocao'},
-    {name:'Bife à cavalo', price:26, category:'carnes'},
-    {name:'Picadinho com legumes', price:22, category:'carnes'},
-    {name:'Filé de frango grelhado', price:22, category:'carnes'},
-    {name:'Filé com fritas', price:40, category:'carnes'},
-    {name:'Pirarucu à Dorê', price:27, category:'pirarucu'},
-    {name:'Pirarucu grelhado com legumes', price:30, category:'pirarucu'},
-    {name:'Pirarucu com banana e queijo no molho branco', price:34, category:'pirarucu'}
-  ];
-
-  const money = new Intl.NumberFormat('pt-BR', {style:'currency', currency:'BRL'});
   const cart = new Map();
   const cartButton = document.querySelector('#cartButton');
   const cartDialog = document.querySelector('#cartDialog');
   const cartItems = document.querySelector('#cartItems');
   const form = document.querySelector('#deliveryForm');
+  const submitOrder = document.querySelector('#submitOrder');
+  const tracking = document.querySelector('#tracking');
+  const table = document.querySelector('#table');
+  const deliveryAddress = document.querySelector('#deliveryAddress');
+  const change = document.querySelector('#change');
+  let pendingRef;
+  let isSubmitting = false;
+  let stopTracking = () => {};
   const phone = document.querySelector('#phone');
   const locationButton = document.querySelector('#locationButton');
   const locationStatus = document.querySelector('#locationStatus');
@@ -147,19 +166,56 @@ input,textarea{width:100%;margin-top:5px;padding:9px;border:1px solid var(--line
   let subtotal = 0;
   let locationLink = '';
 
-  function orderText() {
-    const lines = [...cart].map(([dish, quantity]) =>
-      quantity + '× ' + dish.name + ' — ' + money.format(dish.price * quantity));
+  function readFields() {
     const fields = new FormData(form);
-    const field = name => fields.get(name).trim();
+    return Object.fromEntries(['customer','phone','method','street','number','district','extra','landmark','table','payment','change','notes']
+      .map(name => [name,(fields.get(name) || '').trim()]));
+  }
+
+  function orderText(fields) {
+    const lines = [...cart].map(([dish, quantity]) => quantity + '× ' + dish.name + ' — ' + money.format(dish.price * quantity));
     return ['Olá! Quero fazer um pedido no Á DORÊ.', '', ...lines, '',
-      'Subtotal: ' + money.format(subtotal),
-      'Taxa de entrega: a confirmar conforme o endereço.', '',
-      'Nome: ' + field('customer'), 'WhatsApp: ' + field('phone'),
-      'Endereço: ' + field('street') + ', ' + field('number') + ' · ' + field('district'),
-      ...(field('extra') ? ['Complemento: ' + field('extra')] : []),
-      ...(field('landmark') ? ['Referência: ' + field('landmark')] : []),
-      ...(locationLink ? ['Localização: ' + locationLink] : [])].join('\n');
+      'Subtotal: ' + money.format(subtotal), 'Recebimento: ' + fields.method,
+      'Nome: ' + fields.customer,
+      ...(fields.phone ? ['WhatsApp: ' + fields.phone] : []),
+      ...(fields.method === 'entrega' ? ['Endereço: ' + fields.street + ', ' + fields.number + ' · ' + fields.district,
+       'Taxa de entrega: a confirmar conforme o endereço.'] : []),
+      ...(fields.extra ? ['Complemento: ' + fields.extra] : []),
+      ...(fields.landmark ? ['Referência: ' + fields.landmark] : []),
+      ...(fields.method === 'entrega' && locationLink ? ['Localização: ' + locationLink] : []),
+      ...(fields.table ? ['Mesa: ' + fields.table] : []),
+      'Pagamento: ' + fields.payment,
+      ...(fields.change ? ['Troco para: ' + fields.change] : []),
+      ...(fields.notes ? ['Observações: ' + fields.notes] : [])].join('\n');
+  }
+
+  function syncFields() {
+    const {method,payment}=readFields();
+    deliveryAddress.hidden=deliveryAddress.disabled=method!=='entrega';
+    document.querySelector('#phoneLabel').hidden=phone.hidden=phone.disabled=method==='mesa';
+    phone.required=!phone.disabled;
+    document.querySelector('#tableLabel').hidden=table.disabled=method!=='mesa';
+    table.required=!table.disabled;
+    document.querySelector('#changeLabel').hidden=change.disabled=payment!=='Dinheiro';
+  }
+
+  function watchOrder(id) {
+    stopTracking();
+    tracking.hidden=false;
+    tracking.textContent='Carregando status do pedido…';
+    stopTracking=onSnapshot(doc(db,'pedidos',id), snapshot=>{
+      tracking.textContent=snapshot.exists()
+        ? 'Pedido #'+id.slice(-6).toUpperCase()+' · '+statuses[snapshot.data().status]
+        : 'Pedido ainda indisponível.';
+    },()=>{tracking.textContent='Não foi possível consultar o status agora.';});
+  }
+
+  async function initTracking() {
+    try {
+      const id=localStorage.getItem('adore-last-order');
+      await auth.authStateReady();
+      if (id && auth.currentUser) watchOrder(id);
+    } catch { /* O pedido atual ainda pode ser acompanhado nesta página. */ }
   }
 
   function updateCart() {
@@ -172,7 +228,7 @@ input,textarea{width:100%;margin-top:5px;padding:9px;border:1px solid var(--line
     }
     document.querySelector('#cartAmount').textContent = count + ' · ' + money.format(subtotal);
     document.querySelector('#subtotal').textContent = money.format(subtotal);
-    copy.disabled = !count;
+    submitOrder.disabled = copy.disabled = !count;
     feedback.textContent = '';
     manualCopy.hidden = true;
     cartButton.hidden = !count;
@@ -180,7 +236,9 @@ input,textarea{width:100%;margin-top:5px;padding:9px;border:1px solid var(--line
   }
 
   function changeQuantity(dish, increment) {
+    if (isSubmitting) return;
     const quantity = (cart.get(dish) ?? 0) + increment;
+    if (quantity > 20) return;
     if (quantity > 0) {
       cart.set(dish, quantity);
       if (!dish.row.isConnected) cartItems.append(dish.row);
@@ -218,6 +276,11 @@ input,textarea{width:100%;margin-top:5px;padding:9px;border:1px solid var(--line
 
   cartButton.addEventListener('click', () => cartDialog.showModal());
   cartDialog.querySelector('.close').addEventListener('click', () => cartDialog.close());
+  syncFields();
+  initTracking();
+  form.addEventListener('change',syncFields);
+  const maxLengths={customer:120,phone:24,street:140,number:20,district:100,extra:140,landmark:140};
+  for (const [name,max] of Object.entries(maxLengths)) form.elements.namedItem(name).maxLength=max;
   form.addEventListener('input', () => {
     phone.setCustomValidity('');
     manualCopy.hidden = true;
@@ -250,27 +313,56 @@ input,textarea{width:100%;margin-top:5px;padding:9px;border:1px solid var(--line
 
   form.addEventListener('submit', async event => {
     event.preventDefault();
-    if (!cart.size) return;
-    for (const input of form.querySelectorAll('[required]')) {
-      if (input.value.trim()) continue;
+    if (!cart.size || isSubmitting) return;
+    for (const input of form.querySelectorAll('input[required]:not([type=radio])')) {
+      if (input.matches(':disabled') || input.value.trim()) continue;
       input.value = '';
       input.reportValidity();
       return;
     }
-    if (!/^(?:55)?[0-9]{10,11}$/.test(phone.value.replace(/\D/g, ''))) {
+    if (!phone.disabled && !/^(?:55)?[0-9]{10,11}$/.test(phone.value.replace(/\D/g, ''))) {
       phone.setCustomValidity('Informe seu WhatsApp com DDD.');
       phone.reportValidity();
       return;
     }
+    const fields=readFields();
+    if (event.submitter === submitOrder) {
+      isSubmitting=true;
+      submitOrder.disabled=true;
+      feedback.textContent='Enviando pedido…';
+      try {
+        await auth.authStateReady();
+        const user=auth.currentUser || (await signInAnonymously(auth)).user;
+        pendingRef ||= doc(collection(db,'pedidos'));
+        const quantities=dishes.map(dish=>cart.get(dish)||0);
+        await setDoc(pendingRef,{...fields, owner:user.uid, quantities, status:'recebido', createdAt:serverTimestamp(),
+          location: fields.method==='entrega' ? locationLink : ''});
+        const orderId=pendingRef.id;
+        pendingRef=undefined;
+        try {localStorage.setItem('adore-last-order',orderId);} catch {}
+        watchOrder(orderId);
+        cart.clear();
+        cartItems.replaceChildren();
+        updateCart();
+        cartDialog.close();
+        tracking.scrollIntoView({block:'center'});
+      } catch {
+        feedback.textContent='Não foi possível enviar. Tente novamente ou use o WhatsApp.';
+      } finally {
+        isSubmitting=false;
+        submitOrder.disabled=!cart.size;
+      }
+      return;
+    }
     if (event.submitter === send && phoneIsConfigured) {
-      window.open('https://wa.me/' + WHATSAPP + '?text=' + encodeURIComponent(orderText()), '_blank', 'noopener');
+      window.open('https://wa.me/' + WHATSAPP + '?text=' + encodeURIComponent(orderText(fields)), '_blank', 'noopener');
       return;
     }
     try {
-      await navigator.clipboard.writeText(orderText());
+      await navigator.clipboard.writeText(orderText(fields));
       feedback.textContent = 'Pedido copiado.';
     } catch {
-      manualCopy.value = orderText();
+      manualCopy.value = orderText(fields);
       manualCopy.hidden = false;
       manualCopy.select();
       feedback.textContent = 'Selecione e copie o resumo abaixo.';
