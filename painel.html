@@ -21,18 +21,16 @@ article{background:#1c1916;border:1px solid #58412d;border-radius:14px;padding:1
   <label>Senha <input name="password" type="password" autocomplete="current-password" required></label>
   <button>Entrar</button>
 </form>
-<button id="verify" hidden>Enviar e-mail de verificação</button>
 <button id="exit" hidden>Sair</button>
 <p id="message" role="status"></p>
 <main id="orders"></main>
 <script type="module">
 import {auth,db,statuses,dishes,money} from './pedidos.js';
-import {onAuthStateChanged,sendEmailVerification,signInWithEmailAndPassword,signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
+import {onAuthStateChanged,signInWithEmailAndPassword,signOut} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-auth.js';
 import {collection,doc,limit,onSnapshot,orderBy,query,updateDoc} from 'https://www.gstatic.com/firebasejs/11.10.0/firebase-firestore.js';
 
 const login = document.querySelector('#login');
 const exit = document.querySelector('#exit');
-const verify = document.querySelector('#verify');
 const message = document.querySelector('#message');
 const orders = document.querySelector('#orders');
 let unsubscribe = () => {};
@@ -47,12 +45,6 @@ login.addEventListener('submit', async event => {
   } catch {message.textContent = 'Não foi possível entrar. Confira seu e-mail e senha.';}
 });
 exit.addEventListener('click',()=>signOut(auth));
-verify.addEventListener('click',async()=>{
-  try {
-    await sendEmailVerification(auth.currentUser);
-    message.textContent='Abra o link no e-mail e depois saia e entre novamente.';
-  } catch {message.textContent='Não foi possível enviar a verificação agora.';}
-});
 
 function renderOrder(snapshot) {
   const order = snapshot.data();
@@ -107,9 +99,7 @@ onAuthStateChanged(auth,user=>{
   orders.replaceChildren();
   login.hidden=!!user;
   exit.hidden=!user;
-  verify.hidden=!user || user.emailVerified;
   if (!user) {message.textContent='';return;}
-  if (!user.emailVerified) {message.textContent='Confirme seu e-mail para acessar os pedidos.';return;}
   message.textContent='Carregando pedidos…';
   unsubscribe=onSnapshot(query(collection(db,'pedidos'),orderBy('createdAt','desc'),limit(50)), result=>{
     orders.replaceChildren(...result.docs.map(renderOrder));
