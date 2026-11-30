@@ -51,6 +51,13 @@ dialog::backdrop{background:#000a}
 .quantity{flex:none}
 label{display:block;margin-top:12px}
 input,textarea{width:100%;margin-top:5px;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.delivery{border:1px solid var(--line);border-radius:14px;padding:0 13px 13px;margin:16px 0}
+.delivery legend{padding:0 7px;color:#ffad77;font-weight:800}
+.address-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:10px}
+.delivery small{color:var(--muted)}
+.delivery p{margin:10px 0 0;color:var(--muted);font-size:.9rem}
+#locationButton{width:100%;margin-top:12px;padding:8px;border:1px dashed var(--line);border-radius:8px;color:var(--ink);background:#34261d;cursor:pointer}
+#locationStatus:empty{display:none}
 .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
 #feedback{min-height:1.5em;color:#ffad77}
 @media(max-width:600px){.hero{grid-template-columns:1fr auto;gap:14px;padding-top:19px}.hero h1{font-size:clamp(29px,8vw,48px)}.logo{width:clamp(92px,30vw,158px)}.hero p{font-size:.9rem}.grid{grid-template-columns:1fr}.card{padding:13px}}
@@ -77,16 +84,39 @@ input,textarea{width:100%;margin-top:5px;padding:9px;border:1px solid var(--line
 <dialog id="cartDialog" aria-labelledby="cartTitle">
   <div class="dialog-head"><h2 id="cartTitle">Seu pedido</h2><button class="close" type="button" aria-label="Fechar">×</button></div>
   <div id="cartItems"></div>
-  <p><strong>Subtotal dos pratos <span id="subtotal"></span></strong><br>Taxa de entrega calculada pelo restaurante de acordo com o endereço.</p>
-  <label for="address">Endereço de entrega <small>(opcional)</small></label>
-  <textarea id="address" rows="2" placeholder="Rua, número e bairro" autocomplete="street-address"></textarea>
-  <div class="actions"><button class="primary" type="button" id="copy">Copiar pedido</button><a class="primary" id="send" target="_blank" rel="noopener" hidden>Enviar no WhatsApp</a></div>
+  <form id="deliveryForm">
+    <label for="customer">Seu nome</label>
+    <input id="customer" name="customer" placeholder="Nome completo" autocomplete="name" required>
+    <label for="phone">Seu WhatsApp com DDD</label>
+    <input id="phone" name="phone" type="tel" placeholder="(92) 9 9999-9999" autocomplete="tel" required>
+    <fieldset class="delivery">
+      <legend>🛵 Endereço de entrega</legend>
+      <label for="street">Rua ou avenida</label>
+      <input id="street" name="street" autocomplete="address-line1" required>
+      <div class="address-row">
+        <div><label for="number">Número</label><input id="number" name="number" placeholder="Ex.: 25 ou S/N" required></div>
+        <div><label for="district">Bairro</label><input id="district" name="district" autocomplete="address-level3" required></div>
+      </div>
+      <label for="extra">Complemento <small>(opcional)</small></label>
+      <input id="extra" name="extra" autocomplete="address-line2">
+      <label for="landmark">Ponto de referência <small>(opcional)</small></label>
+      <input id="landmark" name="landmark">
+      <button id="locationButton" type="button">📍 Enviar minha localização (opcional)</button>
+      <p id="locationStatus" role="status"></p>
+      <p>Entrega em 35 a 45 minutos. A taxa depende do endereço e será confirmada pelo restaurante.</p>
+    </fieldset>
+    <p><strong>Subtotal dos pratos <span id="subtotal"></span></strong></p>
+    <div class="actions">
+      <button class="primary" type="submit" id="copy">Copiar pedido</button>
+      <button class="primary" type="submit" id="send" hidden>Enviar no WhatsApp</button>
+    </div>
+  </form>
   <div id="feedback" role="status"></div>
   <textarea id="manualCopy" aria-label="Resumo do pedido para copiar" readonly hidden></textarea>
 </dialog>
 <script>
   // Preencha com o WhatsApp do restaurante: 55 + DDD + número, só dígitos.
-  const WHATSAPP = '';
+  const WHATSAPP = '5593984073494';
 
   const dishes = [
     {name:'Cozidão de carne', price:18, category:'promocao'},
@@ -104,7 +134,10 @@ input,textarea{width:100%;margin-top:5px;padding:9px;border:1px solid var(--line
   const cartButton = document.querySelector('#cartButton');
   const cartDialog = document.querySelector('#cartDialog');
   const cartItems = document.querySelector('#cartItems');
-  const address = document.querySelector('#address');
+  const form = document.querySelector('#deliveryForm');
+  const phone = document.querySelector('#phone');
+  const locationButton = document.querySelector('#locationButton');
+  const locationStatus = document.querySelector('#locationStatus');
   const copy = document.querySelector('#copy');
   const send = document.querySelector('#send');
   const feedback = document.querySelector('#feedback');
@@ -112,20 +145,21 @@ input,textarea{width:100%;margin-top:5px;padding:9px;border:1px solid var(--line
   const phoneIsConfigured = /^55\d{10,11}$/.test(WHATSAPP);
 
   let subtotal = 0;
+  let locationLink = '';
 
   function orderText() {
     const lines = [...cart].map(([dish, quantity]) =>
       quantity + '× ' + dish.name + ' — ' + money.format(dish.price * quantity));
-    const destination = address.value.trim();
+    const fields = new FormData(form);
+    const field = name => fields.get(name).trim();
     return ['Olá! Quero fazer um pedido no Á DORÊ.', '', ...lines, '',
       'Subtotal: ' + money.format(subtotal),
-      'Taxa de entrega: a confirmar conforme o endereço.',
-      ...(destination ? ['Endereço: ' + destination] : [])].join('\n');
-  }
-
-  function refreshSend() {
-    send.hidden = !phoneIsConfigured || !cart.size;
-    if (!send.hidden) send.href = 'https://wa.me/' + WHATSAPP + '?text=' + encodeURIComponent(orderText());
+      'Taxa de entrega: a confirmar conforme o endereço.', '',
+      'Nome: ' + field('customer'), 'WhatsApp: ' + field('phone'),
+      'Endereço: ' + field('street') + ', ' + field('number') + ' · ' + field('district'),
+      ...(field('extra') ? ['Complemento: ' + field('extra')] : []),
+      ...(field('landmark') ? ['Referência: ' + field('landmark')] : []),
+      ...(locationLink ? ['Localização: ' + locationLink] : [])].join('\n');
   }
 
   function updateCart() {
@@ -142,7 +176,7 @@ input,textarea{width:100%;margin-top:5px;padding:9px;border:1px solid var(--line
     feedback.textContent = '';
     manualCopy.hidden = true;
     cartButton.hidden = !count;
-    refreshSend();
+    send.hidden = !phoneIsConfigured || !count;
   }
 
   function changeQuantity(dish, increment) {
@@ -184,8 +218,54 @@ input,textarea{width:100%;margin-top:5px;padding:9px;border:1px solid var(--line
 
   cartButton.addEventListener('click', () => cartDialog.showModal());
   cartDialog.querySelector('.close').addEventListener('click', () => cartDialog.close());
-  address.addEventListener('input', refreshSend);
-  copy.addEventListener('click', async () => {
+  form.addEventListener('input', () => {
+    phone.setCustomValidity('');
+    manualCopy.hidden = true;
+    feedback.textContent = '';
+  });
+
+  locationButton.addEventListener('click', () => {
+    if (locationLink) {
+      locationLink = '';
+      locationButton.textContent = '📍 Enviar minha localização (opcional)';
+      locationStatus.textContent = 'Localização removida.';
+      return;
+    }
+    if (!navigator.geolocation) {
+      locationStatus.textContent = 'Localização indisponível. Você pode seguir com o endereço preenchido.';
+      return;
+    }
+    locationButton.disabled = true;
+    locationStatus.textContent = 'Buscando localização…';
+    navigator.geolocation.getCurrentPosition(({coords}) => {
+      locationLink = 'https://www.google.com/maps?q=' + coords.latitude + ',' + coords.longitude;
+      locationButton.textContent = 'Remover localização';
+      locationButton.disabled = false;
+      locationStatus.textContent = 'Localização anexada ao pedido.';
+    }, () => {
+      locationButton.disabled = false;
+      locationStatus.textContent = 'Não foi possível obter a localização. Você pode seguir com o endereço preenchido.';
+    }, {timeout:10000});
+  });
+
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (!cart.size) return;
+    for (const input of form.querySelectorAll('[required]')) {
+      if (input.value.trim()) continue;
+      input.value = '';
+      input.reportValidity();
+      return;
+    }
+    if (!/^(?:55)?[0-9]{10,11}$/.test(phone.value.replace(/\D/g, ''))) {
+      phone.setCustomValidity('Informe seu WhatsApp com DDD.');
+      phone.reportValidity();
+      return;
+    }
+    if (event.submitter === send && phoneIsConfigured) {
+      window.open('https://wa.me/' + WHATSAPP + '?text=' + encodeURIComponent(orderText()), '_blank', 'noopener');
+      return;
+    }
     try {
       await navigator.clipboard.writeText(orderText());
       feedback.textContent = 'Pedido copiado.';
